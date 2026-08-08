@@ -14,6 +14,7 @@ export interface TabContentExtensionMessage extends ExtensionMessageBase {
 
 export interface BrowserTab {
   id?: number;
+  windowId?: number;
   url?: string;
   title?: string;
   lastAccessed?: number;
@@ -60,6 +61,12 @@ export interface TabGroupCreatedExtensionMessage extends ExtensionMessageBase {
   groupId: number;
 }
 
+export interface TabsMovedToWindowExtensionMessage extends ExtensionMessageBase {
+  resource: "tabs-moved-to-window";
+  windowId: number;
+  tabIds: number[];
+}
+
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
@@ -68,7 +75,8 @@ export type ExtensionMessage =
   | ReorderedTabsExtensionMessage
   | FindHighlightExtensionMessage
   | TabsClosedExtensionMessage
-  | TabGroupCreatedExtensionMessage;
+  | TabGroupCreatedExtensionMessage
+  | TabsMovedToWindowExtensionMessage;
 
 export interface ExtensionError {
   correlationId: string;

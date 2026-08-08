@@ -78,7 +78,7 @@ mcpServer.tool(
       }
       return {
         type: "text" as const,
-        text: `tab id=${tab.id}, tab url=${tab.url}, tab title=${tab.title}, last accessed=${lastAccessed}`,
+        text: `tab id=${tab.id}, window id=${tab.windowId}, tab url=${tab.url}, tab title=${tab.title}, last accessed=${lastAccessed}`,
       };
     });
 
@@ -227,6 +227,31 @@ mcpServer.tool(
         {
           type: "text",
           text: `Created tab group "${groupTitle}" with ${tabIds.length} tabs (group ID: ${groupId})`,
+        },
+      ],
+    };
+  }
+);
+
+mcpServer.tool(
+  "move-browser-tabs-to-window",
+  "Move open browser tabs to an existing window, or omit windowId to create a new window",
+  {
+    tabIds: z.array(z.number().int()).min(1),
+    windowId: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe("Destination window ID. Omit to create a new window."),
+  },
+  async ({ tabIds, windowId }) => {
+    const result = await browserApi.moveTabsToWindow(tabIds, windowId);
+    return {
+      content: [
+        {
+          type: "text",
+          text: `Moved ${result.tabIds.length} tabs to window ${result.windowId}`,
         },
       ],
     };

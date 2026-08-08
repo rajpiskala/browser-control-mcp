@@ -54,6 +54,13 @@ export class MessageHandler {
           req.groupTitle
         );
         break;
+      case "move-tabs-to-window":
+        await this.moveTabsToWindow(
+          req.correlationId,
+          req.tabIds,
+          req.windowId
+        );
+        break;
       default:
         const _exhaustiveCheck: never = req;
         console.error("Invalid message received:", req);
@@ -119,7 +126,13 @@ export class MessageHandler {
   }
 
   private async sendTabs(correlationId: string): Promise<void> {
-    const tabs = await browser.tabs.query({});
+    const tabs = (await browser.tabs.query({})).map((tab) => ({
+      id: tab.id,
+      windowId: tab.windowId,
+      url: tab.url,
+      title: tab.title,
+      lastAccessed: tab.lastAccessed,
+    }));
     await this.client.sendResourceToServer({
       resource: "tabs",
       correlationId,
@@ -323,6 +336,126 @@ export class MessageHandler {
       resource: "new-tab-group",
       correlationId,
       groupId: tabGroup.id,
+    });
+  }
+
+  private async moveTabsToWindow(
+    correlationId: string,
+    tabIds: number[],
+    targetWindowId?: number
+  ): Promise<void> {
+    if (tabIds.length === 0) {
+      throw new Error("At least one tab ID is required");
+    }
+
+    const uniqueTabIds = [...new Set(tabIds)];
+    if (uniqueTabIds.length !== tabIds.length) {
+      throw new Error("Tab IDs must be unique");
+    }
+
+    // Validate the complete request before moving any tabs. This prevents a
+    // stale tab or unsupported window from causing an avoidable partial move.
+    const tabs = await Promise.all(
+      uniqueTabIds.map((tabId) => browser.tabs.get(tabId))
+    );
+
+    const incognito = tabs[0].incognito;
+    if (tabs.some((tab) => tab.incognito !== incognito)) {
+      throw new Error("Private and non-private tabs cannot be moved together");
+    }
+
+    const sourceWindowIds = [
+      ...new Set(
+        tabs.map((tab) => {
+          if (tab.windowId === undefined) {
+            throw new Error(`Firefox returned no window ID for tab ${tab.id}`);
+          }
+          return tab.windowId;
+        })
+      ),
+    ];
+    const sourceWindows = await Promise.all(
+      sourceWindowIds.map((windowId) => browser.windows.get(windowId))
+    );
+    if (sourceWindows.some((window) => window.type !== "normal")) {
+      throw new Error("Tabs can only be moved from normal browser windows");
+    }
+
+    if (targetWindowId !== undefined) {
+      const targetWindow = await browser.windows.get(targetWindowId);
+      if (targetWindow.type !== "normal") {
+        throw new Error("Tabs can only be moved to a normal browser window");
+      }
+      if (targetWindow.incognito !== incognito) {
+        throw new Error(
+          "Tabs cannot be moved between private and non-private windows"
+        );
+      }
+    }
+
+    const pinnedTabIds = tabs
+      .filter((tab) => tab.id !== undefined && tab.pinned)
+      .map((tab) => tab.id as number);
+
+    const restorePinnedTabs = async () => {
+      for (const tabId of pinnedTabIds) {
+        await browser.tabs.update(tabId, { pinned: true });
+      }
+    };
+
+    let destinationWindowId = targetWindowId;
+    try {
+      // Firefox can silently leave pinned tabs in their original window. Unpin
+      // them for the cross-window move, then restore their pinned state below.
+      for (const tabId of pinnedTabIds) {
+        await browser.tabs.update(tabId, { pinned: false });
+      }
+
+      if (destinationWindowId === undefined) {
+        const [firstTabId, ...remainingTabIds] = uniqueTabIds;
+        const newWindow = await browser.windows.create({
+          tabId: firstTabId,
+          incognito,
+          type: "normal",
+        });
+        if (newWindow.id === undefined) {
+          throw new Error("Firefox created a window without returning its ID");
+        }
+        destinationWindowId = newWindow.id;
+
+        if (remainingTabIds.length > 0) {
+          await browser.tabs.move(remainingTabIds, {
+            windowId: destinationWindowId,
+            index: -1,
+          });
+        }
+      } else {
+        await browser.tabs.move(uniqueTabIds, {
+          windowId: destinationWindowId,
+          index: -1,
+        });
+      }
+
+      // tabs.move() can silently return without moving tabs when pinned-tab
+      // constraints are violated, so verify the browser's resulting state.
+      const movedTabs = await Promise.all(
+        uniqueTabIds.map((tabId) => browser.tabs.get(tabId))
+      );
+      if (movedTabs.some((tab) => tab.windowId !== destinationWindowId)) {
+        throw new Error("Firefox did not move every requested tab");
+      }
+    } catch (error) {
+      await restorePinnedTabs();
+      throw error;
+    }
+
+    await restorePinnedTabs();
+
+    await this.client.sendResourceToServer({
+      resource: "tabs-moved-to-window",
+      correlationId,
+      windowId: destinationWindowId,
+      tabIds: uniqueTabIds,
     });
   }
 }

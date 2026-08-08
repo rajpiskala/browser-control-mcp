@@ -49,6 +49,11 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     id: "find-highlight-in-browser-tab",
     name: "Find and Highlight in Browser Tab",
     description: "Allows the MCP server to search for and highlight text in web pages"
+  },
+  {
+    id: "move-browser-tabs-to-window",
+    name: "Move Browser Tabs to Window",
+    description: "Allows the MCP server to move existing tabs between browser windows"
   }
 ];
 
@@ -62,6 +67,7 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "reorder-tabs": "reorder-browser-tabs",
   "find-highlight": "find-highlight-in-browser-tab",
   "group-tabs": "reorder-browser-tabs",
+  "move-tabs-to-window": "move-browser-tabs-to-window",
 };
 
 // Storage schema for tool settings

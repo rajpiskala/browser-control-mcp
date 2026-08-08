@@ -15,6 +15,10 @@ const mockBrowser = {
   tabGroups: {
     update: jest.fn(),
   },
+  windows: {
+    create: jest.fn(),
+    get: jest.fn(),
+  },
   history: {
     search: jest.fn(),
   },

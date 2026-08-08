@@ -13,6 +13,7 @@ import * as crypto from "crypto";
 
 const WS_DEFAULT_PORT = 8089;
 const EXTENSION_RESPONSE_TIMEOUT_MS = 1000;
+const TAB_MOVE_TIMEOUT_MS = 15_000;
 
 interface ExtensionRequestResolver<T extends ExtensionMessage["resource"]> {
   resource: T;
@@ -184,6 +185,23 @@ export class BrowserAPI {
     return message.groupId;
   }
 
+  async moveTabsToWindow(
+    tabIds: number[],
+    windowId?: number
+  ): Promise<{ windowId: number; tabIds: number[] }> {
+    const correlationId = this.sendMessageToExtension({
+      cmd: "move-tabs-to-window",
+      tabIds,
+      windowId,
+    });
+    const message = await this.waitForResponse(
+      correlationId,
+      "tabs-moved-to-window",
+      TAB_MOVE_TIMEOUT_MS
+    );
+    return { windowId: message.windowId, tabIds: message.tabIds };
+  }
+
   private createSignature(payload: string): string {
     if (!this.sharedSecret) {
       throw new Error("Shared secret not initialized");
@@ -215,7 +233,12 @@ export class BrowserAPI {
 
   private handleDecodedExtensionMessage(decoded: ExtensionMessage) {
     const { correlationId } = decoded;
-    const { resolve, resource } = this.extensionRequestMap.get(correlationId)!;
+    const pendingRequest = this.extensionRequestMap.get(correlationId);
+    if (!pendingRequest) {
+      console.error("No pending request for correlation ID", correlationId);
+      return;
+    }
+    const { resolve, resource } = pendingRequest;
     if (resource !== decoded.resource) {
       console.error("Resource mismatch:", resource, decoded.resource);
       return;
@@ -226,14 +249,20 @@ export class BrowserAPI {
 
   private handleExtensionError(decoded: ExtensionError) {
     const { correlationId, errorMessage } = decoded;
-    const { reject } = this.extensionRequestMap.get(correlationId)!;
+    const pendingRequest = this.extensionRequestMap.get(correlationId);
+    if (!pendingRequest) {
+      console.error("No pending request for correlation ID", correlationId);
+      return;
+    }
+    const { reject } = pendingRequest;
     this.extensionRequestMap.delete(correlationId);
     reject(errorMessage);
   }
 
   private async waitForResponse<T extends ExtensionMessage["resource"]>(
     correlationId: string,
-    resource: T
+    resource: T,
+    timeoutMs: number = EXTENSION_RESPONSE_TIMEOUT_MS
   ): Promise<Extract<ExtensionMessage, { resource: T }>> {
     return new Promise<Extract<ExtensionMessage, { resource: T }>>(
       (resolve, reject) => {
@@ -245,7 +274,7 @@ export class BrowserAPI {
         setTimeout(() => {
           this.extensionRequestMap.delete(correlationId);
           reject("Timed out waiting for response");
-        }, EXTENSION_RESPONSE_TIMEOUT_MS);
+        }, timeoutMs);
       }
     );
   }
