@@ -41,6 +41,7 @@ describe("MessageHandler", () => {
         "get-tab-web-content": true,
         "reorder-browser-tabs": true,
         "find-highlight-in-browser-tab": true,
+        "move-browser-tabs-to-window": true,
       },
       domainDenyList: [],
       ports: [8089],
@@ -65,6 +66,7 @@ describe("MessageHandler", () => {
           "get-tab-web-content": true,
           "reorder-browser-tabs": true,
           "find-highlight-in-browser-tab": true,
+          "move-browser-tabs-to-window": true,
         },
         domainDenyList: [],
         ports: [8089],
@@ -139,6 +141,7 @@ describe("MessageHandler", () => {
             "get-tab-web-content": true,
             "reorder-browser-tabs": true,
             "find-highlight-in-browser-tab": true,
+            "move-browser-tabs-to-window": true,
           },
           domainDenyList: ["example.com", "another.com"],
           ports: [8089],
@@ -173,6 +176,7 @@ describe("MessageHandler", () => {
             "get-tab-web-content": true,
             "reorder-browser-tabs": true,
             "find-highlight-in-browser-tab": true,
+            "move-browser-tabs-to-window": true,
           },
           domainDenyList: ["example.com", "another.com"],
           ports: [8089],
@@ -237,7 +241,18 @@ describe("MessageHandler", () => {
           correlationId: "test-correlation-id",
         };
 
-        const mockTabs = [{ id: 123, url: "https://example.com" }];
+        const mockTabs = [
+          {
+            id: 123,
+            windowId: 7,
+            url: "https://example.com",
+            title: "Example",
+            lastAccessed: 123456,
+            pinned: true,
+            incognito: true,
+            favIconUrl: "https://example.com/favicon.ico",
+          },
+        ];
         (browser.tabs.query as jest.Mock).mockResolvedValue(mockTabs);
 
         // Act
@@ -248,8 +263,228 @@ describe("MessageHandler", () => {
         expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
           resource: "tabs",
           correlationId: "test-correlation-id",
-          tabs: mockTabs,
+          tabs: [
+            {
+              id: 123,
+              windowId: 7,
+              url: "https://example.com",
+              title: "Example",
+              lastAccessed: 123456,
+            },
+          ],
         });
+      });
+    });
+
+    describe("move-tabs-to-window command", () => {
+      it("should create a window, preserve tab order, and restore pinned tabs", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "move-tabs-to-window",
+          tabIds: [123, 456, 789],
+          correlationId: "test-correlation-id",
+        };
+
+        (browser.tabs.get as jest.Mock)
+          .mockResolvedValueOnce({
+            id: 123,
+            windowId: 1,
+            incognito: false,
+            pinned: true,
+          })
+          .mockResolvedValueOnce({
+            id: 456,
+            windowId: 2,
+            incognito: false,
+            pinned: false,
+          })
+          .mockResolvedValueOnce({
+            id: 789,
+            windowId: 2,
+            incognito: false,
+            pinned: false,
+          })
+          .mockResolvedValueOnce({ id: 123, windowId: 99 })
+          .mockResolvedValueOnce({ id: 456, windowId: 99 })
+          .mockResolvedValueOnce({ id: 789, windowId: 99 });
+        (browser.windows.get as jest.Mock).mockResolvedValue({
+          type: "normal",
+          incognito: false,
+        });
+        (browser.windows.create as jest.Mock).mockResolvedValue({
+          id: 99,
+        });
+        (browser.tabs.move as jest.Mock).mockResolvedValue(undefined);
+        (browser.tabs.update as jest.Mock).mockResolvedValue(undefined);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(browser.tabs.get).toHaveBeenCalledTimes(6);
+        expect(browser.windows.create).toHaveBeenCalledWith({
+          tabId: 123,
+          incognito: false,
+          type: "normal",
+        });
+        expect(browser.tabs.move).toHaveBeenCalledWith([456, 789], {
+          windowId: 99,
+          index: -1,
+        });
+        expect(browser.tabs.update).toHaveBeenNthCalledWith(1, 123, {
+          pinned: false,
+        });
+        expect(browser.tabs.update).toHaveBeenNthCalledWith(2, 123, {
+          pinned: true,
+        });
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "tabs-moved-to-window",
+          correlationId: "test-correlation-id",
+          windowId: 99,
+          tabIds: [123, 456, 789],
+        });
+      });
+
+      it("should move tabs to an existing normal window", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "move-tabs-to-window",
+          tabIds: [123, 456],
+          windowId: 88,
+          correlationId: "test-correlation-id",
+        };
+
+        (browser.tabs.get as jest.Mock)
+          .mockResolvedValueOnce({
+            id: 123,
+            windowId: 1,
+            incognito: false,
+            pinned: false,
+          })
+          .mockResolvedValueOnce({
+            id: 456,
+            windowId: 2,
+            incognito: false,
+            pinned: false,
+          })
+          .mockResolvedValueOnce({ id: 123, windowId: 88 })
+          .mockResolvedValueOnce({ id: 456, windowId: 88 });
+        (browser.windows.get as jest.Mock).mockResolvedValue({
+          id: 88,
+          type: "normal",
+          incognito: false,
+        });
+        (browser.tabs.move as jest.Mock).mockResolvedValue(undefined);
+
+        await messageHandler.handleDecodedMessage(request);
+
+        expect(browser.windows.create).not.toHaveBeenCalled();
+        expect(browser.tabs.move).toHaveBeenCalledWith([123, 456], {
+          windowId: 88,
+          index: -1,
+        });
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "tabs-moved-to-window",
+          correlationId: "test-correlation-id",
+          windowId: 88,
+          tabIds: [123, 456],
+        });
+      });
+
+      it("should reject duplicate tab IDs before creating a window", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "move-tabs-to-window",
+          tabIds: [123, 123],
+          correlationId: "test-correlation-id",
+        };
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow("Tab IDs must be unique");
+        expect(browser.windows.create).not.toHaveBeenCalled();
+      });
+
+      it("should reject mixed private and non-private tabs before moving", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "move-tabs-to-window",
+          tabIds: [123, 456],
+          correlationId: "test-correlation-id",
+        };
+        (browser.tabs.get as jest.Mock)
+          .mockResolvedValueOnce({
+            id: 123,
+            windowId: 1,
+            incognito: false,
+          })
+          .mockResolvedValueOnce({
+            id: 456,
+            windowId: 2,
+            incognito: true,
+          });
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow(
+          "Private and non-private tabs cannot be moved together"
+        );
+        expect(browser.windows.get).not.toHaveBeenCalled();
+        expect(browser.tabs.move).not.toHaveBeenCalled();
+      });
+
+      it("should reject a destination with a different privacy mode", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "move-tabs-to-window",
+          tabIds: [123],
+          windowId: 88,
+          correlationId: "test-correlation-id",
+        };
+        (browser.tabs.get as jest.Mock).mockResolvedValue({
+          id: 123,
+          windowId: 1,
+          incognito: false,
+        });
+        (browser.windows.get as jest.Mock)
+          .mockResolvedValueOnce({ type: "normal", incognito: false })
+          .mockResolvedValueOnce({ type: "normal", incognito: true });
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow(
+          "Tabs cannot be moved between private and non-private windows"
+        );
+        expect(browser.tabs.move).not.toHaveBeenCalled();
+      });
+
+      it("should restore pinned state when moving fails", async () => {
+        const request: ServerMessageRequest = {
+          cmd: "move-tabs-to-window",
+          tabIds: [123],
+          windowId: 88,
+          correlationId: "test-correlation-id",
+        };
+        (browser.tabs.get as jest.Mock).mockResolvedValue({
+          id: 123,
+          windowId: 1,
+          incognito: false,
+          pinned: true,
+        });
+        (browser.windows.get as jest.Mock).mockResolvedValue({
+          type: "normal",
+          incognito: false,
+        });
+        (browser.tabs.update as jest.Mock).mockResolvedValue(undefined);
+        (browser.tabs.move as jest.Mock).mockRejectedValue(
+          new Error("move failed")
+        );
+
+        await expect(
+          messageHandler.handleDecodedMessage(request)
+        ).rejects.toThrow("move failed");
+        expect(browser.tabs.update).toHaveBeenNthCalledWith(1, 123, {
+          pinned: false,
+        });
+        expect(browser.tabs.update).toHaveBeenNthCalledWith(2, 123, {
+          pinned: true,
+        });
+        expect(mockClient.sendResourceToServer).not.toHaveBeenCalledWith(
+          expect.objectContaining({ resource: "tabs-moved-to-window" })
+        );
       });
     });
 
@@ -395,6 +630,7 @@ describe("MessageHandler", () => {
             "get-tab-web-content": true,
             "reorder-browser-tabs": true,
             "find-highlight-in-browser-tab": true,
+            "move-browser-tabs-to-window": true,
           },
           domainDenyList: ["example.com"], // Add example.com to deny list
           ports: [8089],

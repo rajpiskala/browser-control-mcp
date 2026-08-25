@@ -78,7 +78,7 @@ mcpServer.tool(
       }
       return {
         type: "text" as const,
-        text: `tab id=${tab.id}, tab url=${tab.url}, tab title=${tab.title}, last accessed=${lastAccessed}`,
+        text: `tab id=${tab.id}, window id=${tab.windowId}, tab url=${tab.url}, tab title=${tab.title}, last accessed=${lastAccessed}`,
       };
     });
 
@@ -233,20 +233,52 @@ mcpServer.tool(
   }
 );
 
+mcpServer.tool(
+  "move-browser-tabs-to-window",
+  "Move open browser tabs to an existing window, or omit windowId to create a new window",
+  {
+    tabIds: z.array(z.number().int()).min(1),
+    windowId: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe("Destination window ID. Omit to create a new window."),
+  },
+  async ({ tabIds, windowId }) => {
+    const result = await browserApi.moveTabsToWindow(tabIds, windowId);
+    return {
+      content: [
+        {
+          type: "text",
+          text: `Moved ${result.tabIds.length} tabs to window ${result.windowId}`,
+        },
+      ],
+    };
+  }
+);
+
 const browserApi = new BrowserAPI();
-browserApi.init().catch((err) => {
-  console.error("Browser API init error", err);
-  process.exit(1);
-});
-
 const transport = new StdioServerTransport();
-mcpServer.connect(transport).catch((err) => {
-  console.error("MCP Server connection error", err);
+
+async function start() {
+  await browserApi.init();
+  await mcpServer.connect(transport);
+}
+
+start().catch((err) => {
+  console.error("Browser-control MCP startup error", err);
   process.exit(1);
 });
 
-process.stdin.on("close", () => {
-  browserApi.close();
-  mcpServer.close();
+let isShuttingDown = false;
+async function shutdown() {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  await browserApi.close();
+  await mcpServer.close();
   process.exit(0);
-});
+}
+
+process.stdin.once("end", shutdown);
+process.stdin.once("close", shutdown);

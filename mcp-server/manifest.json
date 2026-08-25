@@ -80,6 +80,10 @@
             "description": "Group browser tabs into a new tab group"
         },
         {
+            "name": "move-browser-tabs-to-window",
+            "description": "Move browser tabs to an existing or new window"
+        },
+        {
             "name": "find-highlight-in-browser-tab",
             "description": "Find and highlight text in a browser tab"
         }

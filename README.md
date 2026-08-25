@@ -11,6 +11,7 @@ The MCP server supports the following tools:
 - Get the list of opened tabs
 - Create tab groups with name and color
 - Reorder opened tabs
+- Move tabs between browser windows
 - Read and search the browser's history
 - Read a webpage's text content and links (requires user consent)
 - Find and highlight text in a browser tab (requires user consent)
@@ -21,6 +22,7 @@ The MCP server supports the following tools:
 - *"Close all non-work-related tabs in my browser."*
 - *"Group all development related tabs in my browser into a new group called 'Development'."*
 - *"Rearrange tabs in my browser in an order that makes sense."*
+- *"Move all shopping tabs into a separate browser window."*
 - *"Close all tabs in my browser that haven't been accessed within the past 24 hours"*
 
 ### Browser history search
@@ -96,6 +98,7 @@ After installing the browser extension, add the following configuration to your 
     }
 }
 ```
+
 Replace `/path/to/repo` with the correct path.
 
 Set the EXTENSION_SECRET to the value shown on the extension's preferences page in Firefox (you can access it at `about:addons`). You can also set the EXTENSION_PORT environment variable to specify the port that the MCP server will use to communicate with the extension (default is 8089).
@@ -129,4 +132,3 @@ and use the following mcpServers configuration:
     }
 }
 ```
-

@@ -46,6 +46,12 @@ export interface GroupTabsServerMessage extends ServerMessageBase {
   groupTitle: string;
 }
 
+export interface MoveTabsToWindowServerMessage extends ServerMessageBase {
+  cmd: "move-tabs-to-window";
+  tabIds: number[];
+  windowId?: number;
+}
+
 export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
@@ -54,6 +60,7 @@ export type ServerMessage =
   | GetTabContentServerMessage
   | ReorderTabsServerMessage
   | FindHighlightServerMessage
-  | GroupTabsServerMessage;
+  | GroupTabsServerMessage
+  | MoveTabsToWindowServerMessage;
 
 export type ServerMessageRequest = ServerMessage & { correlationId: string };
