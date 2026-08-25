@@ -259,19 +259,26 @@ mcpServer.tool(
 );
 
 const browserApi = new BrowserAPI();
-browserApi.init().catch((err) => {
-  console.error("Browser API init error", err);
-  process.exit(1);
-});
-
 const transport = new StdioServerTransport();
-mcpServer.connect(transport).catch((err) => {
-  console.error("MCP Server connection error", err);
+
+async function start() {
+  await browserApi.init();
+  await mcpServer.connect(transport);
+}
+
+start().catch((err) => {
+  console.error("Browser-control MCP startup error", err);
   process.exit(1);
 });
 
-process.stdin.on("close", () => {
-  browserApi.close();
-  mcpServer.close();
+let isShuttingDown = false;
+async function shutdown() {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  await browserApi.close();
+  await mcpServer.close();
   process.exit(0);
-});
+}
+
+process.stdin.once("end", shutdown);
+process.stdin.once("close", shutdown);
